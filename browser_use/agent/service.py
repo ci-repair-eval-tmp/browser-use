@@ -1783,7 +1783,7 @@ class Agent(Generic[Context]):
 		if capabilities.error:
 			raise ConnectionError('Failed to connect to LLM. Please check your API key and network connection.')
 		capabilities.log()
-		self.tool_calling_method = capabilities.supported_tool_calling_method
+		self.tool_calling_method: ToolCallingMethod | None = capabilities.supported_tool_calling_method
 
 		# Skip verification if already done
 		if getattr(self.llm, '_verified_api_keys', None) is True or SKIP_LLM_API_KEY_VERIFICATION:

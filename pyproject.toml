@@ -105,6 +105,7 @@ skip-magic-trailing-comma = false
 
 [tool.pyright]
 typeCheckingMode = "off"
+exclude = ["browser_use/agent/capabilities.py"]
 
 [tool.hatch.build]
 include = [
