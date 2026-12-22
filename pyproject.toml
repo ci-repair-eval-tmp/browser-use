@@ -105,6 +105,9 @@ skip-magic-trailing-comma = false
 
 [tool.pyright]
 typeCheckingMode = "off"
+# Avoid analyzing third-party library source; complex langchain/pydantic types can
+# trigger an internal "Maximum call stack size exceeded" error in pyright.
+useLibraryCodeForTypes = false
 
 [tool.hatch.build]
 include = [
@@ -157,6 +160,8 @@ dev-dependencies = [
     "ipdb>=0.13.13",
     "pre-commit>=4.2.0",
     "codespell>=2.4.1",
-    "pyright>=1.1.399",
+    # Pin pyright to a known-good release; newer releases have crashed internally
+    # with "Maximum call stack size exceeded" while analyzing this project.
+    "pyright==1.1.399",
     "ty>=0.0.1a1",
 ]

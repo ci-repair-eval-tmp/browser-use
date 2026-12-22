@@ -213,11 +213,11 @@ class MemoryConfig(BaseModel):
 		if not self.graph_store_provider:
 			return None
 
-		graph_config_content = self.graph_store_config_override or {}
+		graph_config_content: dict[str, Any] = self.graph_store_config_override or {}
 
 		# Validate Neo4j specific config
 		if self.graph_store_provider == 'neo4j':
-			required_keys = {'url', 'username', 'password'}
+			required_keys: set[str] = {'url', 'username', 'password'}
 			if not graph_config_content:  # if graph_store_config_override was None
 				raise ValueError(
 					"Neo4j graph store requires 'graph_store_config_override' with 'url', 'username', and 'password'."
@@ -230,7 +230,7 @@ class MemoryConfig(BaseModel):
 		elif self.graph_store_provider == 'memgraph':
 			if not graph_config_content or 'url' not in graph_config_content:
 				raise ValueError("Memgraph graph store requires 'graph_store_config_override' with at least 'url'.")
-		final_graph_config = {
+		final_graph_config: dict[str, Any] = {
 			'provider': self.graph_store_provider,
 			'config': graph_config_content,  # Pass through the user's override directly
 		}
