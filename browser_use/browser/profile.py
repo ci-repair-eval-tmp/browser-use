@@ -10,12 +10,12 @@ from urllib.parse import urlparse
 from venv import logger
 
 from playwright._impl._api_structures import (
-	ClientCertificate,
-	Geolocation,
-	HttpCredentials,
-	ProxySettings,
-	StorageState,
-	ViewportSize,
+	ClientCertificate as _pw_client_cert,
+	Geolocation as _pw_geolocation,
+	HttpCredentials as _pw_http_credentials,
+	ProxySettings as _pw_proxy_settings,
+	StorageState as _pw_storage_state,
+	ViewportSize as _pw_viewport_size,
 )
 from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
@@ -26,12 +26,19 @@ if sys.version_info < (3, 12):
 	from typing_extensions import TypedDict
 
 	# convert new-style typing.TypedDict used by playwright to old-style typing_extensions.TypedDict used by pydantic
-	ClientCertificate = TypedDict('ClientCertificate', ClientCertificate.__annotations__, total=ClientCertificate.__total__)
-	Geolocation = TypedDict('Geolocation', Geolocation.__annotations__, total=Geolocation.__total__)
-	ProxySettings = TypedDict('ProxySettings', ProxySettings.__annotations__, total=ProxySettings.__total__)
-	ViewportSize = TypedDict('ViewportSize', ViewportSize.__annotations__, total=ViewportSize.__total__)
-	HttpCredentials = TypedDict('HttpCredentials', HttpCredentials.__annotations__, total=HttpCredentials.__total__)
-	StorageState = TypedDict('StorageState', StorageState.__annotations__, total=StorageState.__total__)
+	ClientCertificate = TypedDict('ClientCertificate', _pw_client_cert.__annotations__, total=_pw_client_cert.__total__)
+	Geolocation = TypedDict('Geolocation', _pw_geolocation.__annotations__, total=_pw_geolocation.__total__)
+	ProxySettings = TypedDict('ProxySettings', _pw_proxy_settings.__annotations__, total=_pw_proxy_settings.__total__)
+	ViewportSize = TypedDict('ViewportSize', _pw_viewport_size.__annotations__, total=_pw_viewport_size.__total__)
+	HttpCredentials = TypedDict('HttpCredentials', _pw_http_credentials.__annotations__, total=_pw_http_credentials.__total__)
+	StorageState = TypedDict('StorageState', _pw_storage_state.__annotations__, total=_pw_storage_state.__total__)
+else:
+	ClientCertificate = _pw_client_cert
+	Geolocation = _pw_geolocation
+	ProxySettings = _pw_proxy_settings
+	ViewportSize = _pw_viewport_size
+	HttpCredentials = _pw_http_credentials
+	StorageState = _pw_storage_state
 
 IN_DOCKER = os.environ.get('IN_DOCKER', 'false').lower()[0] in 'ty1'
 CHROME_DEBUG_PORT = 9242  # use a non-default port to avoid conflicts with other tools / devs using 9222
