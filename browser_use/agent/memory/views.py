@@ -121,7 +121,7 @@ class MemoryConfig(BaseModel):
 		Returns the vector store configuration dictionary for Mem0,
 		tailored to the selected provider.
 		"""
-		provider_specific_config = {'embedding_model_dims': self.embedder_dims}
+		provider_specific_config: dict[str, Any] = {'embedding_model_dims': self.embedder_dims}
 
 		# --- Default collection_name handling ---
 		if self.vector_store_collection_name:
@@ -213,7 +213,7 @@ class MemoryConfig(BaseModel):
 		if not self.graph_store_provider:
 			return None
 
-		graph_config_content = self.graph_store_config_override or {}
+		graph_config_content: dict[str, Any] = self.graph_store_config_override or {}
 
 		# Validate Neo4j specific config
 		if self.graph_store_provider == 'neo4j':
@@ -230,7 +230,7 @@ class MemoryConfig(BaseModel):
 		elif self.graph_store_provider == 'memgraph':
 			if not graph_config_content or 'url' not in graph_config_content:
 				raise ValueError("Memgraph graph store requires 'graph_store_config_override' with at least 'url'.")
-		final_graph_config = {
+		final_graph_config: dict[str, Any] = {
 			'provider': self.graph_store_provider,
 			'config': graph_config_content,  # Pass through the user's override directly
 		}
@@ -263,5 +263,5 @@ class MemoryConfig(BaseModel):
 		}
 		graph_store_conf = self.graph_store_config_dict
 		if graph_store_conf:
-			config['graph_store'] = graph_store_conf  # type: ignore
+			config['graph_store'] = graph_store_conf
 		return config

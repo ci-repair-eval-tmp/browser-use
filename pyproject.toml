@@ -157,6 +157,6 @@ dev-dependencies = [
     "ipdb>=0.13.13",
     "pre-commit>=4.2.0",
     "codespell>=2.4.1",
-    "pyright>=1.1.399",
+    "pyright>=1.1.390,<1.1.400",  # pin the 1.1.39x series; newer pyright versions can crash on this codebase
     "ty>=0.0.1a1",
 ]
