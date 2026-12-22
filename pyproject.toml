@@ -129,6 +129,7 @@ dev-dependencies = [
     "ipdb>=0.13.13",
     "pre-commit>=4.2.0",
     "codespell>=2.4.1",
-    "pyright>=1.1.399",
+    # Newer pyright releases hit a stack overflow while analyzing the recursive DOM model types.
+    "pyright==1.1.390",
     "ty>=0.0.1a1",
 ]
