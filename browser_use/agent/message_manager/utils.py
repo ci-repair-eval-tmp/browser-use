@@ -98,7 +98,7 @@ def _convert_messages_for_non_function_calling_models(input_messages: list[BaseM
 def _merge_successive_messages(
 	messages: list[BaseMessage], class_to_merge: type[BaseMessage], llm: BaseChatModel
 ) -> list[BaseMessage]:
-	"""Some models like deepseek-reasoner dont allow multiple human messages in a row. This function merges them into one."""
+	"""Some models like deepseek-reasoner do not allow multiple human messages in a row. This function merges them into one."""
 
 	capabilities = get_llm_capabilities(llm)
 	if capabilities.supports_multiple_human_msgs:

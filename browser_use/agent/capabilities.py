@@ -2,9 +2,9 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from threading import Thread
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage
@@ -19,6 +19,10 @@ MINIMAL_1PX_IMAGE = (
 )
 
 ToolCallingMethod = Literal['function_calling', 'tools', 'json_mode', 'raw']
+
+
+class FranceCapitalResponse(BaseModel):
+	answer: str
 
 
 class LLMCapabilityError(Exception):
@@ -41,7 +45,15 @@ class LLMCapabilities:
 
 	def to_dict(self) -> dict[str, Any]:
 		"""Converts the capabilities to a dictionary."""
-		return asdict(self)
+		return {
+			'success': self.success,
+			'response_time': self.response_time,
+			'error': self.error,
+			'passed_iq_test': self.passed_iq_test,
+			'supports_image_input': self.supports_image_input,
+			'supported_tool_calling_method': self.supported_tool_calling_method,
+			'supports_multiple_human_msgs': self.supports_multiple_human_msgs,
+		}
 
 	def log(self) -> None:
 		"""Logs the capabilities."""
@@ -61,6 +73,10 @@ def get_llm_capabilities(
 	llm: BaseChatModel, tool_calling_method: ToolCallingMethod | None = None, use_cache: bool = True
 ) -> LLMCapabilities:
 	"""Tests and returns the capabilities of the given LLM, caching it if needed."""
+	# The capability probes deliberately treat the model as a duck-typed object. This keeps
+	# pyright from trying to recursively resolve the very large langchain/pydantic class
+	# hierarchy for every individual `invoke`/`with_structured_output` call.
+	llm = cast(Any, llm)
 	if use_cache and hasattr(llm, '_capability_cache') and llm._capability_cache:
 		return LLMCapabilities(**llm._capability_cache)
 
@@ -97,14 +113,14 @@ def get_llm_capabilities(
 		capabilities.error = error
 	except Exception as e:
 		error = str(e)
-		logger.error(f'💥 Unexpected Error Ruring Capability Assesment: {error}')
+		logger.error(f'💥 Unexpected Error During Capability Assessment: {error}')
 		capabilities.error = error
 
 	return _cache_and_return(llm, capabilities)
 
 
 def _cache_and_return(
-	llm: BaseChatModel,
+	llm: Any,
 	capabilities: LLMCapabilities,
 ) -> LLMCapabilities:
 	"""Caches the capabilities to the LLM instance and returns them."""
@@ -112,7 +128,7 @@ def _cache_and_return(
 	return capabilities
 
 
-def _test_basic_iq(llm: BaseChatModel) -> bool:
+def _test_basic_iq(llm: Any) -> bool:
 	"""Tests the LLM's basic IQ by asking a simple question."""
 	try:
 		response = llm.invoke([HumanMessage(content=FRANCE_CAPITAL_QUESTION)])
@@ -131,7 +147,7 @@ def _test_basic_iq(llm: BaseChatModel) -> bool:
 		return False
 
 
-def _test_tool_calling_method(llm: BaseChatModel, method: ToolCallingMethod) -> bool:
+def _test_tool_calling_method(llm: Any, method: ToolCallingMethod) -> bool:
 	"""Tests the LLM's tool calling method by asking a question and checking the response."""
 	try:
 		if method == 'raw':
@@ -143,14 +159,14 @@ def _test_tool_calling_method(llm: BaseChatModel, method: ToolCallingMethod) -> 
 		return False
 
 
-async def _test_tool_calling_method_async(llm, method: str) -> tuple[str, bool]:
+async def _test_tool_calling_method_async(llm: Any, method: ToolCallingMethod) -> tuple[str, bool]:
 	"""Asynchronously tests the LLM's tool calling method."""
 	loop = asyncio.get_event_loop()
 	result = await loop.run_in_executor(None, _test_tool_calling_method, llm, method)
 	return (method, result)
 
 
-def _test_raw_json_method(llm: BaseChatModel) -> bool:
+def _test_raw_json_method(llm: Any) -> bool:
 	"""Tests the LLM's raw JSON response capability by asking a question."""
 	prompt = f"""{FRANCE_CAPITAL_QUESTION}
         Respond with a JSON object like: {{"answer": "city_name_in_lowercase"}}"""
@@ -163,11 +179,8 @@ def _test_raw_json_method(llm: BaseChatModel) -> bool:
 	return _validate_raw_json_response(response.content, FRANCE_CAPITAL_EXPECTED_ANSWER)
 
 
-def _test_structured_output_method(llm: BaseChatModel, method: ToolCallingMethod) -> bool:
+def _test_structured_output_method(llm: Any, method: ToolCallingMethod) -> bool:
 	"""Tests the LLM's structured output capability by asking a question."""
-
-	class FranceCapitalResponse(BaseModel):
-		answer: str
 
 	try:
 		structured_llm = llm.with_structured_output(FranceCapitalResponse, include_raw=True, method=method)
@@ -213,16 +226,16 @@ def _validate_raw_json_response(content: str, expected_answer: str) -> bool:
 		return False
 
 
-def _extract_parsed_response(response: Any) -> Any | None:
+def _extract_parsed_response(response: Any) -> Any:
 	"""Extracts the parsed response from the LLM response."""
 	if isinstance(response, dict):
 		return response.get('parsed')
 	return getattr(response, 'parsed', None)
 
 
-def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallingMethod | None) -> ToolCallingMethod | None:
+def _get_supported_tool_calling_method(llm: Any, preferred: ToolCallingMethod | None) -> ToolCallingMethod | None:
 	"""Determines the supported tool calling method for the LLM."""
-	methods = []
+	methods: list[ToolCallingMethod] = []
 	if preferred:
 		methods.append(preferred)
 
@@ -239,7 +252,7 @@ def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallin
 
 		try:
 			loop = asyncio.get_running_loop()
-			result = {}
+			result: dict[str, Any] = {}
 
 			def run_in_thread():
 				new_loop = asyncio.new_event_loop()
@@ -268,7 +281,7 @@ def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallin
 				return method
 	except Exception as e:
 		for method in methods:
-			if _test_tool_calling_method(method):
+			if _test_tool_calling_method(llm, method):
 				return method
 
 	return None
