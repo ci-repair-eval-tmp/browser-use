@@ -213,6 +213,7 @@ class Agent(Generic[Context]):
 
 		# Model setup
 		self._set_model_names()
+		self.tool_calling_method: ToolCallingMethod | None = None
 
 		# Verify we can connect to the LLM and setup the tool calling method
 		self._verify_and_setup_llm()
@@ -678,7 +679,7 @@ class Agent(Generic[Context]):
 				return 'tools'
 
 		# Models known to not support tools
-		elif is_model_without_tool_support(self.llm):
+		elif is_model_without_tool_support(self.llm, self.model_name):
 			return 'raw'
 
 		return None  # Unknown combination, needs testing
@@ -1035,7 +1036,7 @@ class Agent(Generic[Context]):
 
 	def _convert_input_messages(self, input_messages: list[BaseMessage]) -> list[BaseMessage]:
 		"""Convert input messages to the correct format"""
-		if is_model_without_tool_support(self.llm):
+		if is_model_without_tool_support(self.llm, self.model_name):
 			return convert_input_messages(input_messages, self.llm, self.model_name)
 		else:
 			return input_messages
@@ -1778,17 +1779,33 @@ class Agent(Generic[Context]):
 		Verify that the LLM API keys are setup and the LLM API is responding properly.
 		Also handles tool calling method detection if in auto mode.
 		"""
+		# Skip verification if already done. This must happen before capability
+		# probing, otherwise mocks and offline clients make Agent construction fail.
+		if getattr(self.llm, '_verified_api_keys', None) is True or SKIP_LLM_API_KEY_VERIFICATION:
+			cached_method = getattr(self.llm, '_verified_tool_calling_method', None)
+			if cached_method is not None:
+				self.tool_calling_method = cached_method
+			elif self.settings.tool_calling_method != 'auto':
+				self.tool_calling_method = self.settings.tool_calling_method
+			else:
+				self.tool_calling_method = self._get_known_tool_calling_method()
+			try:
+				self.llm._verified_api_keys = True
+			except (AttributeError, ValueError):
+				pass
+			return True
+
 		method = None if self.settings.tool_calling_method == 'auto' else self.settings.tool_calling_method
 		capabilities = get_llm_capabilities(self.llm, method)
 		if capabilities.error:
 			raise ConnectionError('Failed to connect to LLM. Please check your API key and network connection.')
 		capabilities.log()
 		self.tool_calling_method = capabilities.supported_tool_calling_method
-
-		# Skip verification if already done
-		if getattr(self.llm, '_verified_api_keys', None) is True or SKIP_LLM_API_KEY_VERIFICATION:
+		try:
 			self.llm._verified_api_keys = True
-			return True
+		except (AttributeError, ValueError):
+			pass
+		return True
 
 	async def _run_planner(self) -> str | None:
 		"""Run the planner to analyze state and suggest next steps"""
@@ -1832,7 +1849,8 @@ class Agent(Generic[Context]):
 
 			planner_messages[-1] = HumanMessage(content=new_msg)
 
-		planner_messages = convert_input_messages(planner_messages, self.llm, self.planner_model_name)
+		planner_llm = self.settings.planner_llm or self.llm
+		planner_messages = convert_input_messages(planner_messages, planner_llm, self.planner_model_name)
 
 		# Get planner output
 		try:

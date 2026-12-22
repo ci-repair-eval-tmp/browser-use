@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -14,7 +15,7 @@ from langchain_core.messages import (
 	ToolMessage,
 )
 
-from browser_use.agent.capabilities import get_llm_capabilities
+from browser_use.agent.capabilities import get_cached_llm_capabilities
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +26,34 @@ MODELS_WITHOUT_TOOL_SUPPORT_PATTERNS = [
 ]
 
 
-def is_model_without_tool_support(llm: BaseChatModel) -> bool:
-	capabilities = get_llm_capabilities(llm)
-	return capabilities.supported_tool_calling_method is None
+def _get_llm_model_name(llm: BaseChatModel) -> str | None:
+	"""Best-effort model name lookup for langchain chat model implementations."""
+	for attribute in ('model_name', 'model'):
+		value = getattr(llm, attribute, None)
+		if isinstance(value, str):
+			return value
+	return None
+
+
+def is_model_without_tool_support(llm: BaseChatModel | str, model_name: str | None = None) -> bool:
+	"""Return whether the model has no native tool support.
+
+	Capabilities that were already probed take precedence. Otherwise fall back to the
+	cheap model-name check so message conversion never triggers network calls.
+	"""
+	if isinstance(llm, str):
+		model_name = model_name or llm
+		capabilities = None
+	else:
+		model_name = model_name or _get_llm_model_name(llm)
+		capabilities = get_cached_llm_capabilities(llm)
+
+	if capabilities is not None:
+		return capabilities.supported_tool_calling_method in (None, 'raw')
+
+	if model_name is not None:
+		return any(re.match(pattern, model_name) for pattern in MODELS_WITHOUT_TOOL_SUPPORT_PATTERNS)
+	return False
 
 
 def extract_json_from_model_output(content: str) -> dict:
@@ -54,27 +80,30 @@ def extract_json_from_model_output(content: str) -> dict:
 		raise ValueError('Could not parse response.')
 
 
-def convert_input_messages(input_messages: list[BaseMessage], llm: BaseChatModel, model_name: str | None) -> list[BaseMessage]:
+def convert_input_messages(
+	input_messages: list[BaseMessage], llm: BaseChatModel | str | None, model_name: str | None = None
+) -> list[BaseMessage]:
 	"""Convert input messages to a format that is compatible with the planner model"""
+	if isinstance(llm, str) and model_name is None:
+		model_name = llm
+		llm = None
+
 	if model_name is None:
 		return input_messages
 
-	# TODO: use the auto-detected tool calling method from Agent._set_tool_calling_method(),
-	# or abstract that logic out to reuse so we can autodetect the planner model's tool calling method as well
-	if is_model_without_tool_support(llm):
-		converted_input_messages = _convert_messages_for_non_function_calling_models(input_messages, llm)
+	model_without_tool_support = (
+		is_model_without_tool_support(llm, model_name) if llm is not None else is_model_without_tool_support(model_name)
+	)
+	if model_without_tool_support:
+		converted_input_messages = _convert_messages_for_non_function_calling_models(input_messages)
 		merged_input_messages = _merge_successive_messages(converted_input_messages, HumanMessage, llm)
 		merged_input_messages = _merge_successive_messages(merged_input_messages, AIMessage, llm)
 		return merged_input_messages
 	return input_messages
 
 
-def _convert_messages_for_non_function_calling_models(input_messages: list[BaseMessage], llm: BaseChatModel) -> list[BaseMessage]:
+def _convert_messages_for_non_function_calling_models(input_messages: list[BaseMessage]) -> list[BaseMessage]:
 	"""Convert messages for non-function-calling models"""
-	capabilities = get_llm_capabilities(llm)
-	if capabilities.supported_tool_calling_method is not None:
-		return input_messages
-
 	output_messages = []
 	for message in input_messages:
 		if isinstance(message, HumanMessage):
@@ -96,13 +125,14 @@ def _convert_messages_for_non_function_calling_models(input_messages: list[BaseM
 
 
 def _merge_successive_messages(
-	messages: list[BaseMessage], class_to_merge: type[BaseMessage], llm: BaseChatModel
+	messages: list[BaseMessage], class_to_merge: type[BaseMessage], llm: BaseChatModel | None = None
 ) -> list[BaseMessage]:
 	"""Some models like deepseek-reasoner dont allow multiple human messages in a row. This function merges them into one."""
 
-	capabilities = get_llm_capabilities(llm)
-	if capabilities.supports_multiple_human_msgs:
-		return messages
+	if llm is not None:
+		capabilities = get_cached_llm_capabilities(llm)
+		if capabilities is not None and capabilities.supports_multiple_human_msgs:
+			return messages
 
 	merged_messages = []
 	streak = 0
