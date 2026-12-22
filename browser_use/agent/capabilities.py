@@ -97,7 +97,7 @@ def get_llm_capabilities(
 		capabilities.error = error
 	except Exception as e:
 		error = str(e)
-		logger.error(f'💥 Unexpected Error Ruring Capability Assesment: {error}')
+		logger.error(f'💥 Unexpected Error During Capability Assessment: {error}')
 		capabilities.error = error
 
 	return _cache_and_return(llm, capabilities)
@@ -268,7 +268,7 @@ def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallin
 				return method
 	except Exception as e:
 		for method in methods:
-			if _test_tool_calling_method(method):
+			if _test_tool_calling_method(llm, method):
 				return method
 
 	return None
