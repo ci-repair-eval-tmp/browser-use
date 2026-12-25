@@ -2,13 +2,12 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import asdict, dataclass
 from threading import Thread
 from typing import Any, Literal, get_args
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +26,10 @@ class LLMCapabilityError(Exception):
 	pass
 
 
-@dataclass
-class LLMCapabilities:
-	"""Dataclass to hold LLM capabilities."""
+class LLMCapabilities(BaseModel):
+	"""Model to hold LLM capabilities."""
+
+	model_config = ConfigDict(extra='forbid')
 
 	success: bool
 	response_time: int
@@ -41,7 +41,7 @@ class LLMCapabilities:
 
 	def to_dict(self) -> dict[str, Any]:
 		"""Converts the capabilities to a dictionary."""
-		return asdict(self)
+		return self.model_dump()
 
 	def log(self) -> None:
 		"""Logs the capabilities."""
@@ -62,7 +62,7 @@ def get_llm_capabilities(
 ) -> LLMCapabilities:
 	"""Tests and returns the capabilities of the given LLM, caching it if needed."""
 	if use_cache and hasattr(llm, '_capability_cache') and llm._capability_cache:
-		return LLMCapabilities(**llm._capability_cache)
+		return LLMCapabilities.model_validate(llm._capability_cache)
 
 	logger.info('🔍 Starting LLM Capability Assessment')
 	start_time = time.time()
@@ -97,7 +97,7 @@ def get_llm_capabilities(
 		capabilities.error = error
 	except Exception as e:
 		error = str(e)
-		logger.error(f'💥 Unexpected Error Ruring Capability Assesment: {error}')
+		logger.error(f'💥 Unexpected Error During Capability Assessment: {error}')
 		capabilities.error = error
 
 	return _cache_and_return(llm, capabilities)
@@ -143,7 +143,7 @@ def _test_tool_calling_method(llm: BaseChatModel, method: ToolCallingMethod) -> 
 		return False
 
 
-async def _test_tool_calling_method_async(llm, method: str) -> tuple[str, bool]:
+async def _test_tool_calling_method_async(llm: BaseChatModel, method: str) -> tuple[str, bool]:
 	"""Asynchronously tests the LLM's tool calling method."""
 	loop = asyncio.get_event_loop()
 	result = await loop.run_in_executor(None, _test_tool_calling_method, llm, method)
