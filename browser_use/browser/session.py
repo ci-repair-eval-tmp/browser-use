@@ -48,7 +48,7 @@ def _show_glob_warning(domain: str, glob: str):
 			# glob patterns are very easy to mess up and match too many domains by accident
 			# e.g. if you only need to access gmail, don't use *.google.com because an attacker could convince the agent to visit a malicious doc
 			# on docs.google.com/s/some/evil/doc to set up a prompt injection attack
-			f"⚠️ Allowing agent to visit {domain} based on allowed_domains=['{glob}', ...]. Set allowed_domains=['{domain}', ...] explicitly to avoid matching too many domains!"
+			f"⚠️ Allowing agent to visit {domain} based on allowed_domains=['{glob}', ...]. Set allowed_domains=['{domain}', ...] explicitly to avoid matching too many domains!",
 		)
 		_GLOB_WARNING_SHOWN = True
 
@@ -125,7 +125,7 @@ class BrowserSession(BaseModel):
 		default=DEFAULT_BROWSER_PROFILE,
 		description='BrowserProfile() instance containing config for the BrowserSession',
 		validation_alias=AliasChoices(
-			'profile', 'config', 'new_context_config'
+			'profile', 'config', 'new_context_config',
 		),  # abbreviations = 'profile', old deprecated names = 'config', 'new_context_config'
 	)
 
@@ -379,9 +379,7 @@ class BrowserSession(BaseModel):
 				self.browser_context = self.browser.contexts[0]
 				logger.info(f'🌎 Using first browser_context available in existing browser: {self.browser_context}')
 			else:
-				self.browser_context = await self.browser.new_context(
-					**self.browser_profile.kwargs_for_new_context().model_dump()
-				)
+				self.browser_context = await self.browser.new_context(**self.browser_profile.kwargs_for_new_context().model_dump())
 				storage_info = (
 					f' + loaded storage_state={len(self.browser_profile.storage_state.cookies) if self.browser_profile.storage_state else 0} cookies'
 					if self.browser_profile.storage_state
@@ -401,9 +399,7 @@ class BrowserSession(BaseModel):
 				self.browser = self.browser or await self.playwright.chromium.launch(
 					**self.browser_profile.kwargs_for_launch().model_dump()
 				)
-				self.browser_context = await self.browser.new_context(
-					**self.browser_profile.kwargs_for_new_context().model_dump()
-				)
+				self.browser_context = await self.browser.new_context(**self.browser_profile.kwargs_for_new_context().model_dump())
 			else:
 				# user data dir was provided, prepare it for use
 				self.browser_profile.prepare_user_data_dir()
@@ -567,7 +563,11 @@ class BrowserSession(BaseModel):
 		# set the user agent to the one we want
 		# Set up visibility listeners for all existing tabs
 		for page in self.browser_context.pages:
-			if not page.url.startswith('chrome-extension://') and not page.url.startswith('chrome://') and not page.is_closed():
+			if (
+				not page.url.startswith('chrome-extension://')
+				and not page.url.startswith('chrome://')
+				and not page.is_closed()
+			):
 				await page.evaluate(update_tab_focus_script)
 				# logger.debug(f'👁️ Added visibility listener to existing tab: {page.url}')
 
@@ -610,7 +610,9 @@ class BrowserSession(BaseModel):
 			if self.browser_profile.default_timeout:
 				await self.browser_context.set_default_timeout(self.browser_profile.default_timeout)
 			if self.browser_profile.default_navigation_timeout:
-				await self.browser_context.set_default_navigation_timeout(self.browser_profile.default_navigation_timeout)
+				await self.browser_context.set_default_navigation_timeout(
+					self.browser_profile.default_navigation_timeout
+				)
 		except Exception as e:
 			logger.warning(
 				f'⚠️ Failed to set playwright timeout settings '
@@ -627,7 +629,9 @@ class BrowserSession(BaseModel):
 			if self.browser_profile.geolocation:
 				await self.browser_context.set_geolocation(self.browser_profile.geolocation)
 		except Exception as e:
-			logger.warning(f'⚠️ Failed to update browser geolocation {self.browser_profile.geolocation}: {type(e).__name__}: {e}')
+			logger.warning(
+				f'⚠️ Failed to update browser geolocation {self.browser_profile.geolocation}: {type(e).__name__}: {e}'
+			)
 
 		# if self.storage_state:
 		#   TODO: implement applying self.stroage_state to an existing browser_context
@@ -776,13 +780,19 @@ class BrowserSession(BaseModel):
 						unique_filename = await self._get_unique_filename(
 							self.browser_profile.save_downloads_path, suggested_filename
 						)
-						download_path = os.path.join(self.browser_profile.save_downloads_path, unique_filename)
+						download_path = os.path.join(
+							self.browser_profile.save_downloads_path, unique_filename
+						)
 						await download.save_as(download_path)
-						logger.debug(f'⬇️  Download triggered. Saved file to: {download_path}')
+						logger.debug(
+							f'⬇️  Download triggered. Saved file to: {download_path}'
+						)
 						return download_path
 					except TimeoutError:
 						# If no download is triggered, treat as normal click
-						logger.debug('No download triggered within timeout. Checking navigation...')
+						logger.debug(
+							'No download triggered within timeout. Checking navigation...'
+						)
 						await page.wait_for_load_state()
 						await self._check_and_handle_navigation(page)
 				else:
@@ -797,7 +807,9 @@ class BrowserSession(BaseModel):
 				raise e
 			except Exception:
 				try:
-					return await perform_click(lambda: page.evaluate('(el) => el.click()', element_handle))
+					return await perform_click(
+						lambda: page.evaluate('(el) => el.click()', element_handle)
+					)
 				except URLNotAllowedError as e:
 					raise e
 				except Exception as e:
@@ -806,7 +818,9 @@ class BrowserSession(BaseModel):
 		except URLNotAllowedError as e:
 			raise e
 		except Exception as e:
-			raise Exception(f'Failed to click element: {repr(element_node)}. Error: {str(e)}')
+			raise Exception(
+				f'Failed to click element: {repr(element_node)}. Error: {str(e)}'
+			)
 
 	@time_execution_async('--get_tabs_info')
 	async def get_tabs_info(self) -> list[TabInfo]:
@@ -815,12 +829,24 @@ class BrowserSession(BaseModel):
 		tabs_info = []
 		for page_id, page in enumerate(self.browser_context.pages):
 			try:
-				tab_info = TabInfo(page_id=page_id, url=page.url, title=await asyncio.wait_for(page.title(), timeout=1))
+				tab_info = TabInfo(
+					page_id=page_id,
+					url=page.url,
+					title=await asyncio.wait_for(page.title(), timeout=1),
+				)
 			except TimeoutError:
 				# page.title() can hang forever on tabs that are crashed/disappeared/about:blank
 				# we dont want to try automating those tabs because they will hang the whole script
-				logger.debug('⚠  Failed to get tab info for tab #%s: %s (ignoring)', page_id, page.url)
-				tab_info = TabInfo(page_id=page_id, url='about:blank', title='ignore this tab and do not use it')
+				logger.debug(
+					'⚠  Failed to get tab info for tab #%s: %s (ignoring)',
+					page_id,
+					page.url,
+				)
+				tab_info = TabInfo(
+					page_id=page_id,
+					url='about:blank',
+					title='ignore this tab and do not use it',
+				)
 			tabs_info.append(tab_info)
 
 		return tabs_info
@@ -987,10 +1013,10 @@ class BrowserSession(BaseModel):
 
 			# Filter out requests with certain headers
 			headers = request.headers
-			if headers.get('purpose') == 'prefetch' or headers.get('sec-fetch-dest') in [
-				'video',
-				'audio',
-			]:
+			if (
+				headers.get('purpose') == 'prefetch'
+				or headers.get('sec-fetch-dest') in ['video', 'audio']
+			):
 				return
 
 			nonlocal last_activity
@@ -1052,7 +1078,8 @@ class BrowserSession(BaseModel):
 				now = asyncio.get_event_loop().time()
 				if (
 					len(pending_requests) == 0
-					and (now - last_activity) >= self.browser_profile.wait_for_network_idle_page_load_time
+					and (now - last_activity)
+					>= self.browser_profile.wait_for_network_idle_page_load_time
 				):
 					break
 				if now - start_time > self.browser_profile.maximum_wait_page_load_time:
@@ -1071,7 +1098,9 @@ class BrowserSession(BaseModel):
 		if elapsed > 1:
 			logger.debug(f'💤 Page network traffic calmed down after {now - start_time:.2f} seconds')
 
-	async def _wait_for_page_and_frames_load(self, timeout_overwrite: float | None = None):
+	async def _wait_for_page_and_frames_load(
+		self, timeout_overwrite: float | None = None
+	):
 		"""
 		Ensures page is fully loaded before continuing.
 		Waits for either network to be idle or minimum WAIT_TIME, whichever is longer.
@@ -1095,7 +1124,10 @@ class BrowserSession(BaseModel):
 
 		# Calculate remaining time to meet minimum WAIT_TIME
 		elapsed = time.time() - start_time
-		remaining = max((timeout_overwrite or self.browser_profile.minimum_wait_page_load_time) - elapsed, 0)
+		remaining = max(
+			(timeout_overwrite or self.browser_profile.minimum_wait_page_load_time) - elapsed,
+			0,
+		)
 
 		# just for logging, calculate how much data was downloaded
 		try:
@@ -1148,11 +1180,15 @@ class BrowserSession(BaseModel):
 
 		for allowed_domain in self.browser_profile.allowed_domains:
 			try:
-				if match_url_with_domain_pattern(url, allowed_domain, log_warnings=True):
+				if match_url_with_domain_pattern(
+					url, allowed_domain, log_warnings=True
+				):
 					# If it's a pattern with wildcards, show a warning
 					if '*' in allowed_domain:
 						parsed_url = urlparse(url)
-						domain = parsed_url.hostname.lower() if parsed_url.hostname else ''
+						domain = (
+							parsed_url.hostname.lower() if parsed_url.hostname else ''
+						)
 						_show_glob_warning(domain, allowed_domain)
 					return True
 			except AssertionError:
@@ -1319,7 +1355,9 @@ class BrowserSession(BaseModel):
 		return structure
 
 	@time_execution_sync('--get_state_summary')  # This decorator might need to be updated to handle async
-	async def get_state_summary(self, cache_clickable_elements_hashes: bool) -> BrowserStateSummary:
+	async def get_state_summary(
+		self, cache_clickable_elements_hashes: bool
+	) -> BrowserStateSummary:
 		"""Get a summary of the current browser state
 
 		This method builds a BrowserStateSummary object that captures the current state
@@ -1339,9 +1377,14 @@ class BrowserSession(BaseModel):
 		# Do this only if url has not changed
 		if cache_clickable_elements_hashes:
 			# if we are on the same url as the last state, we can use the cached hashes
-			if self._cached_clickable_element_hashes and self._cached_clickable_element_hashes.url == updated_state.url:
+			if (
+				self._cached_clickable_element_hashes
+				and self._cached_clickable_element_hashes.url == updated_state.url
+			):
 				# Pointers, feel free to edit in place
-				updated_state_clickable_elements = ClickableElementProcessor.get_clickable_elements(updated_state.element_tree)
+				updated_state_clickable_elements = ClickableElementProcessor.get_clickable_elements(
+					updated_state.element_tree
+				)
 
 				for dom_element in updated_state_clickable_elements:
 					dom_element.is_new = (
@@ -1351,7 +1394,9 @@ class BrowserSession(BaseModel):
 			# in any case, we need to cache the new hashes
 			self._cached_clickable_element_hashes = CachedClickableElementHashes(
 				url=updated_state.url,
-				hashes=ClickableElementProcessor.get_clickable_elements_hashes(updated_state.element_tree),
+				hashes=ClickableElementProcessor.get_clickable_elements_hashes(
+					updated_state.element_tree
+				),
 			)
 
 		assert updated_state
@@ -1373,7 +1418,9 @@ class BrowserSession(BaseModel):
 			# Test if page is still accessible
 			await page.evaluate('1')
 		except Exception as e:
-			logger.debug(f'👋  Current page is no longer accessible: {type(e).__name__}: {e}')
+			logger.debug(
+				f'👋  Current page is no longer accessible: {type(e).__name__}: {e}'
+			)
 			raise BrowserError('Browser closed: no valid pages available')
 
 		try:
@@ -1411,7 +1458,7 @@ class BrowserSession(BaseModel):
 			screenshot_b64 = await self.take_screenshot()
 			pixels_above, pixels_below = await self.get_scroll_info(page)
 
-			self.browser_state_summary = BrowserStateSummary(
+			browser_state_summary = BrowserStateSummary(
 				element_tree=content.element_tree,
 				selector_map=content.selector_map,
 				url=page.url,
@@ -1421,13 +1468,14 @@ class BrowserSession(BaseModel):
 				pixels_above=pixels_above,
 				pixels_below=pixels_below,
 			)
+			self._cached_browser_state_summary = browser_state_summary
 
-			return self.browser_state_summary
+			return browser_state_summary
 		except Exception as e:
 			logger.error(f'❌  Failed to update state: {e}')
 			# Return last known good state if available
-			if hasattr(self, 'browser_state_summary'):
-				return self.browser_state_summary
+			if self._cached_browser_state_summary is not None:
+				return self._cached_browser_state_summary
 			raise
 
 	# region - Browser Actions
@@ -1529,7 +1577,9 @@ class BrowserSession(BaseModel):
 
 	@classmethod
 	@time_execution_sync('--enhanced_css_selector_for_element')
-	def _enhanced_css_selector_for_element(cls, element: DOMElementNode, include_dynamic_attributes: bool = True) -> str:
+	def _enhanced_css_selector_for_element(
+		cls, element: DOMElementNode, include_dynamic_attributes: bool = True
+	) -> str:
 		"""
 		Creates a CSS selector for a DOM element, handling various edge cases and special characters.
 
@@ -1932,10 +1982,10 @@ class BrowserSession(BaseModel):
 		- Check if it's a label pointing to a file input
 		- Recursively search children for file inputs
 		- Check siblings for file inputs
-		
+
 		Args:
 			index: The index of the candidate element (could be a file input, label, or parent element)
-			
+
 		Returns:
 			The DOM element for the file input if found, None otherwise
 		"""
@@ -1943,12 +1993,12 @@ class BrowserSession(BaseModel):
 			selector_map = await self.get_selector_map()
 			if index not in selector_map:
 				return None
-				
+
 			candidate_element = selector_map[index]
-			
+
 			def is_file_input(node: DOMElementNode) -> bool:
 				return isinstance(node, DOMElementNode) and node.tag_name == 'input' and node.attributes.get('type') == 'file'
-			
+
 			def find_element_by_id(node: DOMElementNode, element_id: str) -> DOMElementNode | None:
 				if isinstance(node, DOMElementNode):
 					if node.attributes.get('id') == element_id:
@@ -1958,22 +2008,22 @@ class BrowserSession(BaseModel):
 						if result:
 							return result
 				return None
-			
+
 			def get_root(node: DOMElementNode) -> DOMElementNode:
 				root = node
 				while root.parent:
 					root = root.parent
 				return root
-			
+
 			# Recursively search for file input in node and its children
 			def find_file_input_recursive(node: DOMElementNode, max_depth: int = 3, current_depth: int = 0) -> DOMElementNode | None:
 				if current_depth > max_depth or not isinstance(node, DOMElementNode):
 					return None
-				
+
 				# Check current element
 				if is_file_input(node):
 					return node
-				
+
 				# Recursively check children
 				if node.children and current_depth < max_depth:
 					for child in node.children:
@@ -1982,25 +2032,25 @@ class BrowserSession(BaseModel):
 							if result:
 								return result
 				return None
-			
+
 			# Check if current element is a file input
 			if is_file_input(candidate_element):
 				return candidate_element
-				
+
 			# Check if it's a label pointing to a file input
 			if candidate_element.tag_name == 'label' and candidate_element.attributes.get('for'):
 				input_id = candidate_element.attributes.get('for')
 				root_element = get_root(candidate_element)
-				
+
 				target_input = find_element_by_id(root_element, input_id)
 				if target_input and is_file_input(target_input):
 					return target_input
-					
+
 			# Recursively check children
 			child_result = find_file_input_recursive(candidate_element)
 			if child_result:
 				return child_result
-				
+
 			# Check siblings
 			if candidate_element.parent:
 				for sibling in candidate_element.parent.children:
@@ -2008,7 +2058,7 @@ class BrowserSession(BaseModel):
 						if is_file_input(sibling):
 							return sibling
 			return None
-			
+
 		except Exception as e:
 			logger.debug(f"Error in find_file_upload_element_by_index: {e}")
 			return None
@@ -2016,9 +2066,9 @@ class BrowserSession(BaseModel):
 	@require_initialization
 	async def get_scroll_info(self, page: Page) -> tuple[int, int]:
 		"""Get scroll position information for the current page."""
-		scroll_y = await page.evaluate('window.scrollY')
-		viewport_height = await page.evaluate('window.innerHeight')
-		total_height = await page.evaluate('document.documentElement.scrollHeight')
+		scroll_y = await page.evaluate("window.scrollY")
+		viewport_height = await page.evaluate("window.innerHeight")
+		total_height = await page.evaluate("document.documentElement.scrollHeight")
 		pixels_above = scroll_y
 		pixels_below = total_height - (scroll_y + viewport_height)
 		return pixels_above, pixels_below
