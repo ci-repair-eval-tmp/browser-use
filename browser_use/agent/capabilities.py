@@ -1,10 +1,11 @@
+from __future__ import annotations
+
 import asyncio
 import json
 import logging
 import time
-from dataclasses import asdict, dataclass
 from threading import Thread
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage
@@ -27,21 +28,44 @@ class LLMCapabilityError(Exception):
 	pass
 
 
-@dataclass
-class LLMCapabilities:
-	"""Dataclass to hold LLM capabilities."""
+class FranceCapitalResponse(BaseModel):
+	"""Response model for the capital city question."""
 
-	success: bool
-	response_time: int
-	error: str | None
-	passed_iq_test: bool
-	supports_image_input: bool
-	supported_tool_calling_method: ToolCallingMethod | None
-	supports_multiple_human_msgs: bool
+	answer: str
+
+
+class LLMCapabilities:
+	"""Class to hold LLM capabilities."""
+
+	def __init__(
+		self,
+		success: bool,
+		response_time: int,
+		error: str | None,
+		passed_iq_test: bool,
+		supports_image_input: bool,
+		supported_tool_calling_method: ToolCallingMethod | None,
+		supports_multiple_human_msgs: bool,
+	):
+		self.success = success
+		self.response_time = response_time
+		self.error = error
+		self.passed_iq_test = passed_iq_test
+		self.supports_image_input = supports_image_input
+		self.supported_tool_calling_method = supported_tool_calling_method
+		self.supports_multiple_human_msgs = supports_multiple_human_msgs
 
 	def to_dict(self) -> dict[str, Any]:
 		"""Converts the capabilities to a dictionary."""
-		return asdict(self)
+		return {
+			'success': self.success,
+			'response_time': self.response_time,
+			'error': self.error,
+			'passed_iq_test': self.passed_iq_test,
+			'supports_image_input': self.supports_image_input,
+			'supported_tool_calling_method': self.supported_tool_calling_method,
+			'supports_multiple_human_msgs': self.supports_multiple_human_msgs,
+		}
 
 	def log(self) -> None:
 		"""Logs the capabilities."""
@@ -57,12 +81,17 @@ class LLMCapabilities:
 		logger.info(f'  Supports Multiple Human Messages: {self.supports_multiple_human_msgs}')
 
 
+_CAPABILITY_CACHE: dict[int, tuple[BaseChatModel, LLMCapabilities]] = {}
+
+
 def get_llm_capabilities(
 	llm: BaseChatModel, tool_calling_method: ToolCallingMethod | None = None, use_cache: bool = True
 ) -> LLMCapabilities:
 	"""Tests and returns the capabilities of the given LLM, caching it if needed."""
-	if use_cache and hasattr(llm, '_capability_cache') and llm._capability_cache:
-		return LLMCapabilities(**llm._capability_cache)
+	if use_cache:
+		cached = _CAPABILITY_CACHE.get(id(llm))
+		if cached is not None and cached[0] is llm:
+			return cached[1]
 
 	logger.info('🔍 Starting LLM Capability Assessment')
 	start_time = time.time()
@@ -97,7 +126,7 @@ def get_llm_capabilities(
 		capabilities.error = error
 	except Exception as e:
 		error = str(e)
-		logger.error(f'💥 Unexpected Error Ruring Capability Assesment: {error}')
+		logger.error(f'💥 Unexpected Error During Capability Assessment: {error}')
 		capabilities.error = error
 
 	return _cache_and_return(llm, capabilities)
@@ -107,12 +136,12 @@ def _cache_and_return(
 	llm: BaseChatModel,
 	capabilities: LLMCapabilities,
 ) -> LLMCapabilities:
-	"""Caches the capabilities to the LLM instance and returns them."""
-	llm._capability_cache = capabilities.to_dict()
+	"""Caches the capabilities and returns them."""
+	_CAPABILITY_CACHE[id(llm)] = (llm, capabilities)
 	return capabilities
 
 
-def _test_basic_iq(llm: BaseChatModel) -> bool:
+def _test_basic_iq(llm: Any) -> bool:
 	"""Tests the LLM's basic IQ by asking a simple question."""
 	try:
 		response = llm.invoke([HumanMessage(content=FRANCE_CAPITAL_QUESTION)])
@@ -131,7 +160,7 @@ def _test_basic_iq(llm: BaseChatModel) -> bool:
 		return False
 
 
-def _test_tool_calling_method(llm: BaseChatModel, method: ToolCallingMethod) -> bool:
+def _test_tool_calling_method(llm: Any, method: str) -> bool:
 	"""Tests the LLM's tool calling method by asking a question and checking the response."""
 	try:
 		if method == 'raw':
@@ -143,14 +172,14 @@ def _test_tool_calling_method(llm: BaseChatModel, method: ToolCallingMethod) -> 
 		return False
 
 
-async def _test_tool_calling_method_async(llm, method: str) -> tuple[str, bool]:
+async def _test_tool_calling_method_async(llm: Any, method: str) -> tuple[str, bool]:
 	"""Asynchronously tests the LLM's tool calling method."""
 	loop = asyncio.get_event_loop()
 	result = await loop.run_in_executor(None, _test_tool_calling_method, llm, method)
 	return (method, result)
 
 
-def _test_raw_json_method(llm: BaseChatModel) -> bool:
+def _test_raw_json_method(llm: Any) -> bool:
 	"""Tests the LLM's raw JSON response capability by asking a question."""
 	prompt = f"""{FRANCE_CAPITAL_QUESTION}
         Respond with a JSON object like: {{"answer": "city_name_in_lowercase"}}"""
@@ -163,12 +192,8 @@ def _test_raw_json_method(llm: BaseChatModel) -> bool:
 	return _validate_raw_json_response(response.content, FRANCE_CAPITAL_EXPECTED_ANSWER)
 
 
-def _test_structured_output_method(llm: BaseChatModel, method: ToolCallingMethod) -> bool:
+def _test_structured_output_method(llm: Any, method: str) -> bool:
 	"""Tests the LLM's structured output capability by asking a question."""
-
-	class FranceCapitalResponse(BaseModel):
-		answer: str
-
 	try:
 		structured_llm = llm.with_structured_output(FranceCapitalResponse, include_raw=True, method=method)
 
@@ -220,13 +245,13 @@ def _extract_parsed_response(response: Any) -> Any | None:
 	return getattr(response, 'parsed', None)
 
 
-def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallingMethod | None) -> ToolCallingMethod | None:
+def _get_supported_tool_calling_method(llm: Any, preferred: str | None) -> str | None:
 	"""Determines the supported tool calling method for the LLM."""
-	methods = []
+	methods: list[str] = []
 	if preferred:
 		methods.append(preferred)
 
-	for method in get_args(ToolCallingMethod):
+	for method in ('function_calling', 'tools', 'json_mode', 'raw'):
 		if method not in methods:
 			methods.append(method)
 
@@ -239,7 +264,7 @@ def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallin
 
 		try:
 			loop = asyncio.get_running_loop()
-			result = {}
+			result: dict[str, Any] = {}
 
 			def run_in_thread():
 				new_loop = asyncio.new_event_loop()
@@ -268,13 +293,13 @@ def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallin
 				return method
 	except Exception as e:
 		for method in methods:
-			if _test_tool_calling_method(method):
+			if _test_tool_calling_method(llm, method):
 				return method
 
 	return None
 
 
-def _test_vision_support(llm: BaseChatModel) -> bool:
+def _test_vision_support(llm: Any) -> bool:
 	"""Tests if the LLM supports image input by sending a minimal image."""
 	try:
 		messages = [
@@ -297,7 +322,7 @@ def _test_vision_support(llm: BaseChatModel) -> bool:
 		return False
 
 
-def _test_multiple_human_msgs(llm: BaseChatModel) -> bool:
+def _test_multiple_human_msgs(llm: Any) -> bool:
 	"""Tests if the LLM supports multiple human messages in a row."""
 	try:
 		messages = [
