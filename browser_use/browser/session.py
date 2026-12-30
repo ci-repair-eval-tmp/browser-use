@@ -1932,75 +1932,57 @@ class BrowserSession(BaseModel):
 		- Check if it's a label pointing to a file input
 		- Recursively search children for file inputs
 		- Check siblings for file inputs
-		
+
 		Args:
 			index: The index of the candidate element (could be a file input, label, or parent element)
-			
+
 		Returns:
 			The DOM element for the file input if found, None otherwise
 		"""
 		try:
 			selector_map = await self.get_selector_map()
-			if index not in selector_map:
+			candidate_element = selector_map.get(index)
+			if candidate_element is None:
 				return None
-				
-			candidate_element = selector_map[index]
-			
+
 			def is_file_input(node: DOMElementNode) -> bool:
 				return isinstance(node, DOMElementNode) and node.tag_name == 'input' and node.attributes.get('type') == 'file'
-			
-			def find_element_by_id(node: DOMElementNode, element_id: str) -> DOMElementNode | None:
-				if isinstance(node, DOMElementNode):
-					if node.attributes.get('id') == element_id:
-						return node
-					for child in node.children:
-						result = find_element_by_id(child, element_id)
-						if result:
-							return result
-				return None
-			
-			def get_root(node: DOMElementNode) -> DOMElementNode:
-				root = node
-				while root.parent:
-					root = root.parent
-				return root
-			
-			# Recursively search for file input in node and its children
-			def find_file_input_recursive(node: DOMElementNode, max_depth: int = 3, current_depth: int = 0) -> DOMElementNode | None:
-				if current_depth > max_depth or not isinstance(node, DOMElementNode):
-					return None
-				
-				# Check current element
-				if is_file_input(node):
-					return node
-				
-				# Recursively check children
-				if node.children and current_depth < max_depth:
-					for child in node.children:
-						if isinstance(child, DOMElementNode):
-							result = find_file_input_recursive(child, max_depth, current_depth + 1)
-							if result:
-								return result
-				return None
-			
+
 			# Check if current element is a file input
 			if is_file_input(candidate_element):
 				return candidate_element
-				
+
 			# Check if it's a label pointing to a file input
-			if candidate_element.tag_name == 'label' and candidate_element.attributes.get('for'):
+			if candidate_element.tag_name == 'label':
 				input_id = candidate_element.attributes.get('for')
-				root_element = get_root(candidate_element)
-				
-				target_input = find_element_by_id(root_element, input_id)
-				if target_input and is_file_input(target_input):
-					return target_input
-					
-			# Recursively check children
-			child_result = find_file_input_recursive(candidate_element)
-			if child_result:
-				return child_result
-				
+				if input_id:
+					root_element = candidate_element
+					while root_element.parent is not None:
+						root_element = root_element.parent
+
+					root_nodes_to_visit = [root_element]
+					while root_nodes_to_visit:
+						label_node = root_nodes_to_visit.pop()
+						if label_node.attributes.get('id') == input_id:
+							if is_file_input(label_node):
+								return label_node
+							break
+						for child in reversed(label_node.children):
+							if isinstance(child, DOMElementNode):
+								root_nodes_to_visit.append(child)
+
+			# Search children for file inputs up to max depth
+			max_depth = 3
+			nodes_to_visit = [(candidate_element, 0)]
+			while nodes_to_visit:
+				current_node, current_depth = nodes_to_visit.pop()
+				if current_depth > 0 and is_file_input(current_node):
+					return current_node
+				if current_depth < max_depth:
+					for child in reversed(current_node.children):
+						if isinstance(child, DOMElementNode):
+							nodes_to_visit.append((child, current_depth + 1))
+
 			# Check siblings
 			if candidate_element.parent:
 				for sibling in candidate_element.parent.children:
@@ -2008,9 +1990,9 @@ class BrowserSession(BaseModel):
 						if is_file_input(sibling):
 							return sibling
 			return None
-			
+
 		except Exception as e:
-			logger.debug(f"Error in find_file_upload_element_by_index: {e}")
+			logger.debug(f'Error in find_file_upload_element_by_index: {e}')
 			return None
 
 	@require_initialization
