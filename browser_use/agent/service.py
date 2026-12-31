@@ -9,8 +9,8 @@ import shutil
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Thread
 from typing import Any, Generic, TypeVar
 
 from dotenv import load_dotenv
@@ -594,26 +594,10 @@ class Agent(Generic[Context]):
 
 			# Execute async tests
 			try:
-				loop = asyncio.get_running_loop()
-				# Running loop: create a new loop in a separate thread
-				result = {}
-
-				def run_in_thread():
-					new_loop = asyncio.new_event_loop()
-					asyncio.set_event_loop(new_loop)
-					try:
-						result['value'] = new_loop.run_until_complete(test_all_methods())
-					except Exception as e:
-						result['error'] = e
-					finally:
-						new_loop.close()
-	
-				t = Thread(target=run_in_thread)
-				t.start()
-				t.join()
-				if 'error' in result:
-					raise result['error']
-				results = result['value']
+				asyncio.get_running_loop()
+				# Running loop: run the coroutine in a new loop in a separate thread
+				with ThreadPoolExecutor(max_workers=1) as executor:
+					results = executor.submit(asyncio.run, test_all_methods()).result()
 
 			except RuntimeError as e:
 				if 'no running event loop' in str(e):
