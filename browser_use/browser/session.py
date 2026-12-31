@@ -29,7 +29,7 @@ from browser_use.browser.views import (
 )
 from browser_use.dom.clickable_element_processor.service import ClickableElementProcessor
 from browser_use.dom.service import DomService
-from browser_use.dom.views import DOMElementNode, SelectorMap
+from browser_use.dom.views import DOMBaseNode, DOMElementNode, SelectorMap
 from browser_use.utils import match_url_with_domain_pattern, time_execution_async, time_execution_sync
 
 # Check if running in Docker
@@ -51,6 +51,10 @@ def _show_glob_warning(domain: str, glob: str):
 			f"⚠️ Allowing agent to visit {domain} based on allowed_domains=['{glob}', ...]. Set allowed_domains=['{domain}', ...] explicitly to avoid matching too many domains!"
 		)
 		_GLOB_WARNING_SHOWN = True
+
+
+def _is_file_input(node: DOMBaseNode) -> bool:
+	return isinstance(node, DOMElementNode) and node.tag_name == 'input' and node.attributes.get('type') == 'file'
 
 
 def truncate_url(s: str, max_len: int | None = 22) -> str:
@@ -1932,85 +1936,63 @@ class BrowserSession(BaseModel):
 		- Check if it's a label pointing to a file input
 		- Recursively search children for file inputs
 		- Check siblings for file inputs
-		
+
 		Args:
 			index: The index of the candidate element (could be a file input, label, or parent element)
-			
+
 		Returns:
 			The DOM element for the file input if found, None otherwise
 		"""
 		try:
 			selector_map = await self.get_selector_map()
-			if index not in selector_map:
+			candidate_element = selector_map.get(index)
+			if candidate_element is None:
 				return None
-				
-			candidate_element = selector_map[index]
-			
-			def is_file_input(node: DOMElementNode) -> bool:
-				return isinstance(node, DOMElementNode) and node.tag_name == 'input' and node.attributes.get('type') == 'file'
-			
-			def find_element_by_id(node: DOMElementNode, element_id: str) -> DOMElementNode | None:
-				if isinstance(node, DOMElementNode):
-					if node.attributes.get('id') == element_id:
-						return node
-					for child in node.children:
-						result = find_element_by_id(child, element_id)
-						if result:
-							return result
-				return None
-			
-			def get_root(node: DOMElementNode) -> DOMElementNode:
-				root = node
-				while root.parent:
-					root = root.parent
-				return root
-			
-			# Recursively search for file input in node and its children
-			def find_file_input_recursive(node: DOMElementNode, max_depth: int = 3, current_depth: int = 0) -> DOMElementNode | None:
-				if current_depth > max_depth or not isinstance(node, DOMElementNode):
-					return None
-				
-				# Check current element
-				if is_file_input(node):
-					return node
-				
-				# Recursively check children
-				if node.children and current_depth < max_depth:
-					for child in node.children:
-						if isinstance(child, DOMElementNode):
-							result = find_file_input_recursive(child, max_depth, current_depth + 1)
-							if result:
-								return result
-				return None
-			
+
 			# Check if current element is a file input
-			if is_file_input(candidate_element):
+			if _is_file_input(candidate_element):
 				return candidate_element
-				
+
 			# Check if it's a label pointing to a file input
 			if candidate_element.tag_name == 'label' and candidate_element.attributes.get('for'):
 				input_id = candidate_element.attributes.get('for')
-				root_element = get_root(candidate_element)
-				
-				target_input = find_element_by_id(root_element, input_id)
-				if target_input and is_file_input(target_input):
+
+				root_element = candidate_element
+				while root_element.parent is not None:
+					root_element = root_element.parent
+
+				target_input: DOMElementNode | None = None
+				nodes_to_visit: list[DOMBaseNode] = [root_element]
+				while nodes_to_visit:
+					node = nodes_to_visit.pop()
+					if isinstance(node, DOMElementNode):
+						if node.attributes.get('id') == input_id:
+							target_input = node
+							break
+						nodes_to_visit.extend(reversed(node.children))
+
+				if target_input is not None and _is_file_input(target_input):
 					return target_input
-					
-			# Recursively check children
-			child_result = find_file_input_recursive(candidate_element)
-			if child_result:
-				return child_result
-				
+
+			# Recursively check children up to a depth of 3
+			nodes_with_depth: list[tuple[DOMBaseNode, int]] = [(candidate_element, 0)]
+			while nodes_with_depth:
+				node, depth = nodes_with_depth.pop()
+				if _is_file_input(node):
+					return node
+				if depth < 3 and isinstance(node, DOMElementNode):
+					nodes_with_depth.extend((child, depth + 1) for child in reversed(node.children))
+
 			# Check siblings
-			if candidate_element.parent:
+			if candidate_element.parent is not None:
 				for sibling in candidate_element.parent.children:
 					if sibling is not candidate_element and isinstance(sibling, DOMElementNode):
-						if is_file_input(sibling):
+						if _is_file_input(sibling):
 							return sibling
 			return None
-			
+
 		except Exception as e:
-			logger.debug(f"Error in find_file_upload_element_by_index: {e}")
+			logger.debug(f'Error in find_file_upload_element_by_index: {e}')
 			return None
 
 	@require_initialization
