@@ -23,15 +23,23 @@ from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field,
 # PydanticUserError: Please use `typing_extensions.TypedDict` instead of `typing.TypedDict` on Python < 3.12.
 # For further information visit https://errors.pydantic.dev/2.10/u/typed-dict-version
 if sys.version_info < (3, 12):
+	from playwright._impl._api_structures import (
+		ClientCertificate as _ClientCertificate,
+		Geolocation as _Geolocation,
+		HttpCredentials as _HttpCredentials,
+		ProxySettings as _ProxySettings,
+		StorageState as _StorageState,
+		ViewportSize as _ViewportSize,
+	)
 	from typing_extensions import TypedDict
 
 	# convert new-style typing.TypedDict used by playwright to old-style typing_extensions.TypedDict used by pydantic
-	ClientCertificate = TypedDict('ClientCertificate', ClientCertificate.__annotations__, total=ClientCertificate.__total__)
-	Geolocation = TypedDict('Geolocation', Geolocation.__annotations__, total=Geolocation.__total__)
-	ProxySettings = TypedDict('ProxySettings', ProxySettings.__annotations__, total=ProxySettings.__total__)
-	ViewportSize = TypedDict('ViewportSize', ViewportSize.__annotations__, total=ViewportSize.__total__)
-	HttpCredentials = TypedDict('HttpCredentials', HttpCredentials.__annotations__, total=HttpCredentials.__total__)
-	StorageState = TypedDict('StorageState', StorageState.__annotations__, total=StorageState.__total__)
+	ClientCertificate = TypedDict('ClientCertificate', _ClientCertificate.__annotations__, total=_ClientCertificate.__total__)
+	Geolocation = TypedDict('Geolocation', _Geolocation.__annotations__, total=_Geolocation.__total__)
+	ProxySettings = TypedDict('ProxySettings', _ProxySettings.__annotations__, total=_ProxySettings.__total__)
+	ViewportSize = TypedDict('ViewportSize', _ViewportSize.__annotations__, total=_ViewportSize.__total__)
+	HttpCredentials = TypedDict('HttpCredentials', _HttpCredentials.__annotations__, total=_HttpCredentials.__total__)
+	StorageState = TypedDict('StorageState', _StorageState.__annotations__, total=_StorageState.__total__)
 
 IN_DOCKER = os.environ.get('IN_DOCKER', 'false').lower()[0] in 'ty1'
 CHROME_DEBUG_PORT = 9242  # use a non-default port to avoid conflicts with other tools / devs using 9222
