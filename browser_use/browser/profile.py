@@ -10,12 +10,12 @@ from urllib.parse import urlparse
 from venv import logger
 
 from playwright._impl._api_structures import (
-	ClientCertificate,
-	Geolocation,
-	HttpCredentials,
-	ProxySettings,
-	StorageState,
-	ViewportSize,
+	ClientCertificate as PlaywrightClientCertificate,
+	Geolocation as PlaywrightGeolocation,
+	HttpCredentials as PlaywrightHttpCredentials,
+	ProxySettings as PlaywrightProxySettings,
+	StorageState as PlaywrightStorageState,
+	ViewportSize as PlaywrightViewportSize,
 )
 from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
@@ -26,12 +26,23 @@ if sys.version_info < (3, 12):
 	from typing_extensions import TypedDict
 
 	# convert new-style typing.TypedDict used by playwright to old-style typing_extensions.TypedDict used by pydantic
-	ClientCertificate = TypedDict('ClientCertificate', ClientCertificate.__annotations__, total=ClientCertificate.__total__)
-	Geolocation = TypedDict('Geolocation', Geolocation.__annotations__, total=Geolocation.__total__)
-	ProxySettings = TypedDict('ProxySettings', ProxySettings.__annotations__, total=ProxySettings.__total__)
-	ViewportSize = TypedDict('ViewportSize', ViewportSize.__annotations__, total=ViewportSize.__total__)
-	HttpCredentials = TypedDict('HttpCredentials', HttpCredentials.__annotations__, total=HttpCredentials.__total__)
-	StorageState = TypedDict('StorageState', StorageState.__annotations__, total=StorageState.__total__)
+	ClientCertificate = TypedDict(
+		'ClientCertificate', PlaywrightClientCertificate.__annotations__, total=PlaywrightClientCertificate.__total__
+	)
+	Geolocation = TypedDict('Geolocation', PlaywrightGeolocation.__annotations__, total=PlaywrightGeolocation.__total__)
+	ProxySettings = TypedDict('ProxySettings', PlaywrightProxySettings.__annotations__, total=PlaywrightProxySettings.__total__)
+	ViewportSize = TypedDict('ViewportSize', PlaywrightViewportSize.__annotations__, total=PlaywrightViewportSize.__total__)
+	HttpCredentials = TypedDict(
+		'HttpCredentials', PlaywrightHttpCredentials.__annotations__, total=PlaywrightHttpCredentials.__total__
+	)
+	StorageState = TypedDict('StorageState', PlaywrightStorageState.__annotations__, total=PlaywrightStorageState.__total__)
+else:
+	ClientCertificate = PlaywrightClientCertificate
+	Geolocation = PlaywrightGeolocation
+	ProxySettings = PlaywrightProxySettings
+	ViewportSize = PlaywrightViewportSize
+	HttpCredentials = PlaywrightHttpCredentials
+	StorageState = PlaywrightStorageState
 
 IN_DOCKER = os.environ.get('IN_DOCKER', 'false').lower()[0] in 'ty1'
 CHROME_DEBUG_PORT = 9242  # use a non-default port to avoid conflicts with other tools / devs using 9222
