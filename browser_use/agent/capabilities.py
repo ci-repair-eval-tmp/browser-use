@@ -4,7 +4,7 @@ import logging
 import time
 from dataclasses import asdict, dataclass
 from threading import Thread
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage
@@ -97,7 +97,7 @@ def get_llm_capabilities(
 		capabilities.error = error
 	except Exception as e:
 		error = str(e)
-		logger.error(f'💥 Unexpected Error Ruring Capability Assesment: {error}')
+		logger.error(f'💥 Unexpected Error During Capability Assessment: {error}')
 		capabilities.error = error
 
 	return _cache_and_return(llm, capabilities)
@@ -120,7 +120,10 @@ def _test_basic_iq(llm: BaseChatModel) -> bool:
 		if not response or not hasattr(response, 'content') or not response.content:
 			return False
 
-		answer = response.content.lower().strip(' .')
+		content = response.content
+		if not isinstance(content, str):
+			return False
+		answer = content.lower().strip(' .')
 
 		if FRANCE_CAPITAL_EXPECTED_ANSWER not in answer:
 			return False
@@ -131,7 +134,7 @@ def _test_basic_iq(llm: BaseChatModel) -> bool:
 		return False
 
 
-def _test_tool_calling_method(llm: BaseChatModel, method: ToolCallingMethod) -> bool:
+def _test_tool_calling_method(llm: BaseChatModel, method: str) -> bool:
 	"""Tests the LLM's tool calling method by asking a question and checking the response."""
 	try:
 		if method == 'raw':
@@ -143,7 +146,7 @@ def _test_tool_calling_method(llm: BaseChatModel, method: ToolCallingMethod) -> 
 		return False
 
 
-async def _test_tool_calling_method_async(llm, method: str) -> tuple[str, bool]:
+async def _test_tool_calling_method_async(llm: BaseChatModel, method: str) -> tuple[str, bool]:
 	"""Asynchronously tests the LLM's tool calling method."""
 	loop = asyncio.get_event_loop()
 	result = await loop.run_in_executor(None, _test_tool_calling_method, llm, method)
@@ -160,10 +163,14 @@ def _test_raw_json_method(llm: BaseChatModel) -> bool:
 	if not response or not hasattr(response, 'content') or not response.content:
 		return False
 
-	return _validate_raw_json_response(response.content, FRANCE_CAPITAL_EXPECTED_ANSWER)
+	content = response.content
+	if not isinstance(content, str):
+		return False
+
+	return _validate_raw_json_response(content, FRANCE_CAPITAL_EXPECTED_ANSWER)
 
 
-def _test_structured_output_method(llm: BaseChatModel, method: ToolCallingMethod) -> bool:
+def _test_structured_output_method(llm: BaseChatModel, method: str) -> bool:
 	"""Tests the LLM's structured output capability by asking a question."""
 
 	class FranceCapitalResponse(BaseModel):
@@ -222,26 +229,27 @@ def _extract_parsed_response(response: Any) -> Any | None:
 
 def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallingMethod | None) -> ToolCallingMethod | None:
 	"""Determines the supported tool calling method for the LLM."""
-	methods = []
+	methods: list[ToolCallingMethod] = []
 	if preferred:
 		methods.append(preferred)
 
-	for method in get_args(ToolCallingMethod):
+	all_methods: tuple[ToolCallingMethod, ...] = ('function_calling', 'tools', 'json_mode', 'raw')
+	for method in all_methods:
 		if method not in methods:
 			methods.append(method)
 
 	try:
 
-		async def test_all_methods():
+		async def test_all_methods() -> list[Any]:
 			tasks = [_test_tool_calling_method_async(llm, method) for method in methods]
 			results = await asyncio.gather(*tasks, return_exceptions=True)
 			return results
 
 		try:
 			loop = asyncio.get_running_loop()
-			result = {}
+			result: dict[str, Any] = {}
 
-			def run_in_thread():
+			def run_in_thread() -> None:
 				new_loop = asyncio.new_event_loop()
 				asyncio.set_event_loop(new_loop)
 				try:
