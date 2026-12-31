@@ -95,6 +95,8 @@ AgentHookFunc = Callable[['Agent'], Awaitable[None]]
 
 
 class Agent(Generic[Context]):
+	tool_calling_method: ToolCallingMethod | None
+
 	@time_execution_sync('--init (agent)')
 	def __init__(
 		self,
