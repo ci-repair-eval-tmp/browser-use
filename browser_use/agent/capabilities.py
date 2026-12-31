@@ -4,7 +4,7 @@ import logging
 import time
 from dataclasses import asdict, dataclass
 from threading import Thread
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage
@@ -19,6 +19,7 @@ MINIMAL_1PX_IMAGE = (
 )
 
 ToolCallingMethod = Literal['function_calling', 'tools', 'json_mode', 'raw']
+TOOL_CALLING_METHODS: tuple[ToolCallingMethod, ...] = ('function_calling', 'tools', 'json_mode', 'raw')
 
 
 class LLMCapabilityError(Exception):
@@ -61,8 +62,9 @@ def get_llm_capabilities(
 	llm: BaseChatModel, tool_calling_method: ToolCallingMethod | None = None, use_cache: bool = True
 ) -> LLMCapabilities:
 	"""Tests and returns the capabilities of the given LLM, caching it if needed."""
-	if use_cache and hasattr(llm, '_capability_cache') and llm._capability_cache:
-		return LLMCapabilities(**llm._capability_cache)
+	cached_capabilities = getattr(llm, '_capability_cache', None)
+	if use_cache and cached_capabilities:
+		return LLMCapabilities(**cached_capabilities)
 
 	logger.info('🔍 Starting LLM Capability Assessment')
 	start_time = time.time()
@@ -97,7 +99,7 @@ def get_llm_capabilities(
 		capabilities.error = error
 	except Exception as e:
 		error = str(e)
-		logger.error(f'💥 Unexpected Error Ruring Capability Assesment: {error}')
+		logger.error(f'💥 Unexpected Error During Capability Assessment: {error}')
 		capabilities.error = error
 
 	return _cache_and_return(llm, capabilities)
@@ -226,7 +228,7 @@ def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallin
 	if preferred:
 		methods.append(preferred)
 
-	for method in get_args(ToolCallingMethod):
+	for method in TOOL_CALLING_METHODS:
 		if method not in methods:
 			methods.append(method)
 
@@ -268,7 +270,7 @@ def _get_supported_tool_calling_method(llm: BaseChatModel, preferred: ToolCallin
 				return method
 	except Exception as e:
 		for method in methods:
-			if _test_tool_calling_method(method):
+			if _test_tool_calling_method(llm, method):
 				return method
 
 	return None
